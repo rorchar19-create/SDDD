@@ -139,7 +139,11 @@ public class MainActivity extends Activity {
 
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(root);
+
+        FrameLayout stage = new FrameLayout(this);
+        stage.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        if (savedInstanceState == null) stage.addView(buildSplash(), new FrameLayout.LayoutParams(-1, -1));
+        setContentView(stage);
 
         String wanted = getIntent().getStringExtra("page");
         int idx = indexOf(wanted);
@@ -298,6 +302,7 @@ public class MainActivity extends Activity {
         b.setMinHeight(0);
         b.setMinimumHeight(dp(36));
         b.setPadding(dp(14), 0, dp(14), 0);
+        haptic(b);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
         lp.rightMargin = dp(6);
         b.setLayoutParams(lp);
@@ -312,8 +317,15 @@ public class MainActivity extends Activity {
             pv = new PageView(p);
             built.put(p.id, pv);
         }
+        boolean fresh = pv.root.getParent() == null && !pv.shown;
         content.removeAllViews();
         content.addView(pv.root, new FrameLayout.LayoutParams(-1, -1));
+        if (fresh) { pv.shown = true; pv.animateIn(); }
+        else {
+            pv.root.setAlpha(0f);
+            pv.root.setTranslationX(dp(24));
+            pv.root.animate().alpha(1f).translationX(0).setDuration(180).start();
+        }
         // Économie de batterie : seules les pages affichées tournent
         for (PageView other : built.values()) other.setActive(other == pv);
         renderTabs();
@@ -489,6 +501,21 @@ public class MainActivity extends Activity {
         final List<TileView> tiles = new ArrayList<>();
         int expanded = -1;
         int focused = 0;
+        boolean shown = false;
+
+        // Entrée en cascade des carrés
+        void animateIn() {
+            for (int i = 0; i < tiles.size(); i++) {
+                View v = tiles.get(i).pane;
+                v.setAlpha(0f);
+                v.setScaleX(0.86f);
+                v.setScaleY(0.86f);
+                v.setTranslationY(dp(28));
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
+                        .setStartDelay(450 + i * 90L).setDuration(380)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+            }
+        }
 
         PageView(Page page) {
             this.page = page;
@@ -565,8 +592,8 @@ public class MainActivity extends Activity {
         final PageView owner;
         final Tile tile;
         final LinearLayout pane;
-        final EditText bar;
-        final WebView web;
+        EditText bar;
+        WebView web;
         Button prev, next;
         final Runnable refresher = new Runnable() {
             @Override
@@ -927,6 +954,60 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private View buildSplash() {
+        final LinearLayout sp = new LinearLayout(this);
+        sp.setOrientation(LinearLayout.VERTICAL);
+        sp.setGravity(Gravity.CENTER);
+        sp.setBackgroundColor(bg());
+        sp.setClickable(true);
+
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.HORIZONTAL);
+        grid.setGravity(Gravity.CENTER);
+        for (int i = 0; i < 4; i++) {
+            View sq = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(Color.TRANSPARENT);
+            g.setCornerRadius(dp(6));
+            g.setStroke(dp(2), PALETTE[i]);
+            sq.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            grid.addView(sq, lp);
+            sq.setAlpha(0f);
+            sq.setRotation(-90f);
+            sq.animate().alpha(1f).rotation(0f).setStartDelay(i * 80L).setDuration(300).start();
+        }
+        sp.addView(grid);
+
+        TextView t = new TextView(this);
+        t.setText("MES CARRÉS");
+        t.setTypeface(MONO);
+        t.setTextSize(26);
+        t.setLetterSpacing(0.25f);
+        t.setTextColor(accent());
+        t.setShadowLayer(dp(10), 0, 0, accent());
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(18), 0, dp(6));
+        sp.addView(t);
+
+        TextView sub = new TextView(this);
+        sub.setText("> " + pages.size() + " page" + (pages.size() > 1 ? "s" : "") + " · prêt");
+        sub.setTypeface(Typeface.MONOSPACE);
+        sub.setTextSize(13);
+        sub.setTextColor(withAlpha(accent(), 160));
+        sub.setGravity(Gravity.CENTER);
+        sp.addView(sub);
+
+        t.setAlpha(0f);
+        t.animate().alpha(1f).setDuration(350).start();
+        sp.postDelayed(() -> sp.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+            ViewGroup parent = (ViewGroup) sp.getParent();
+            if (parent != null) parent.removeView(sp);
+        }).start(), 750);
+        return sp;
+    }
+
     private void tickClock() {
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE);
         clock.setText(f.format(new java.util.Date()));
@@ -949,6 +1030,14 @@ public class MainActivity extends Activity {
     private static int indexOfInt(int[] arr, int v) {
         for (int i = 0; i < arr.length; i++) if (arr[i] == v) return i;
         return 0;
+    }
+
+    private void haptic(View v) {
+        v.setOnTouchListener((view, e) -> {
+            if (e.getAction() == android.view.MotionEvent.ACTION_DOWN)
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            return false;
+        });
     }
 
     int bg() { return THEME_BG[theme]; }
@@ -1108,6 +1197,7 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setTextSize(18);
         b.setTextColor(accent());
+        haptic(b);
         b.setBackgroundColor(Color.TRANSPARENT);
         b.setMinWidth(0);
         b.setMinimumWidth(dp(36));
